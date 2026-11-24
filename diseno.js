@@ -712,7 +712,7 @@ document.body.insertAdjacentHTML("afterbegin", `
             <div id="bRecRow"><span>Efectivo recibido</span><span id="bRec">-</span></div>
             <div id="bVueRow"><span>Vuelto</span><span id="bVue">-</span></div>
           </div>
-          <p class="b-foot">¡Gracias por su preferencia! • Comprobante generado localmente</p>
+          <p class="b-foot">¡Gracias por su preferencia! • Comprobante electrónico RestauranteLatina</p>
         </div>
       </div>
       <div class="actions no-print">
@@ -773,7 +773,7 @@ document.body.insertAdjacentHTML("afterbegin", `
 </div>
 
 <div class="toast" id="toast"></div>
-<div class="pago-ok" id="pagoOk" hidden><div><b>✅</b><h3>¡Pago exitoso!</h3><p id="pagoOkTxt"></p>
+<div class="pago-ok" id="pagoOk" hidden><div><b>✅</b><h3>¡Pedido enviado!</h3><p id="pagoOkTxt"></p>
   <button class="btn btn-red btn-block" id="pagoOkCerrar" type="button">Ver mis pedidos</button></div></div>
 `);
 
