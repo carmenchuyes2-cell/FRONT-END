@@ -4,13 +4,12 @@
  * Este archivo contiene TODO el diseño de la aplicación web:
  *   PARTE 1. Estilos (colores, tamaños, botones, tarjetas)
  *   PARTE 2. Pantallas (login, menú, pedido, boleta, ventas)
- *   PARTE 3. Interfaz (qué pasa al pulsar cada botón)
- *   PARTE 4. Conexión con la lógica en C
+ *   PARTE 3. Interfaz (qué pasa al pulsar cada botón, conectado al backend)
  *
- * NO calcula, NO valida y NO decide nada: toda la lógica de cómo funciona
- * el sistema (clientes, stock, carrito, IGV, totales, vuelto, registro,
- * login, pedidos, boletas, listas y reportes) está en logica.c, y aquí
- * se usa como C.funcion(). JavaScript solo dibuja lo que C responde.
+ * Toda la lógica del negocio (clientes, stock, pedidos, cobro, anulación,
+ * boletas y reportes) vive en el servidor (BACKEND-END + PostgreSQL).
+ * Este archivo solo pide datos con fetch() y dibuja lo que el servidor
+ * responde.
  */
 
 /* ================================================================
@@ -780,54 +779,13 @@ document.body.insertAdjacentHTML("afterbegin", `
 
 /* ================================================================
  * PARTE 3. INTERFAZ
- * Aquí solo se dibuja lo que responde C (logica.c).
- * Cada "C.algo()" es una función escrita en C.
+ * Todo lo que antes calculaba y guardaba logica.c ahora vive en el
+ * servidor (BACKEND-END + PostgreSQL). Aquí solo se piden los datos
+ * con fetch() y se dibuja lo que el servidor responde.
  * ================================================================ */
-cargarLogicaC().then(iniciarApp).catch(err=>{
-  document.body.insertAdjacentHTML("afterbegin",
-    `<p style="background:#D62828;color:#fff;padding:1rem;text-align:center;font-weight:bold">
-     No se pudo cargar la lógica en C. Verifica que diseno.js esté completo y junto a index.html.</p>`);
-  console.error(err);
-});
+iniciarApp();
 
-function iniciarApp(C){
-
-/* ---------- Textos que se muestran según la respuesta de C ---------- */
-const METODOS = ["Efectivo","Tarjeta","Yape","Tarjeta de credito"];
-const ESTADOS = ["pendiente","cobrado","anulado"];
-const ESTADO_TXT = ["⏳ Pendiente","✅ Cobrado","✖ Anulado"];
-const MSG_CARRITO = {1:"Cantidad inválida.", 2:"Ese producto no existe.", 3:"Stock insuficiente.",
-                     4:"Tu pedido llegó al máximo de 20 productos distintos.", 5:"Pedido vacío."};
-const MSG_REGISTRO = {1:"Escribe tu nombre completo.", 2:"El DNI debe tener exactamente 8 números.",
-                      3:"Escribe un correo válido (ejemplo: nombre@correo.com).", 4:"La contraseña debe tener entre 6 y 40 caracteres.",
-                      5:"Las contraseñas no coinciden.", 6:"Ese DNI ya está registrado. Inicia sesión.",
-                      7:"No hay espacio para más clientes."};
-const MSG_LOGIN = {1:"El DNI debe tener exactamente 8 números (ejemplo: 12345678).", 2:"Ese DNI no está registrado. Pulsa \"Regístrate aquí\".",
-                   3:"Contraseña incorrecta."};
-const MSG_PEDIDO = {"-3":"Ya no hay stock suficiente de un producto. Revisa tu pedido.", "-4":"No hay espacio para más pedidos.",
-                    "-5":"Pedido vacío.", "-6":"Tu cuenta no existe. Vuelve a iniciar sesión."};
-const MSG_COBRO = {"-1":"Ese pedido no existe.", "-2":"Ese pedido ya fue atendido.", "-4":"No hay espacio para más boletas."};
-
-// Catálogo que viene de C
-const catalogo = [];
-for(let i=0; i<C.prod_total(); i++){
-  const id = C.prod_id(i);
-  catalogo.push({id, nombre:C.texto(C.prod_nombre(id)), emoji:C.texto(C.prod_emoji(id)), precio:C.prod_precio(id)});
-}
-const producto = id => catalogo.find(p=>p.id===id);
-
-const VISTAS = {
-  menu:       {titulo:"Menú",               sub:"Selecciona los productos y la cantidad"},
-  pedido:     {titulo:"Pedido y pago",      sub:"Revisa el pedido, el total y el método de pago"},
-  mispedidos: {titulo:"Mis pedidos",        sub:"Estado de los pedidos que enviaste a caja"},
-  pedidos:    {titulo:"Pedidos de clientes",sub:"Pedidos enviados por los clientes, listos para cobrar"},
-  boleta:     {titulo:"Boleta digital",     sub:"Comprobante de la venta"},
-  ventas:     {titulo:"Ventas y pagos",     sub:"Resumen de boletas emitidas"}
-};
-const PASOS = [["menu","Menú"],["pedido","Pedido"],["pago","Pago"],["mispedidos","Enviado a caja"]];
-
-let sesion = JSON.parse(sessionStorage.getItem("rl_sesion") || "null");
-let vistaActual = "menu";
+async function iniciarApp(){
 
 /* ---------- Ayudas para mostrar ---------- */
 const $ = id => document.getElementById(id);
@@ -835,15 +793,13 @@ const soles = c => "S/ " + (c/100).toFixed(2);              // céntimos -> text
 const aCentimos = txt => Math.round(parseFloat(String(txt).replace(",", ".")) * 100);
 const numBoleta = n => "B001-" + String(n).padStart(6,"0");
 const numPedido = n => "P-" + String(n).padStart(4,"0");
-const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const dos = n => String(n).padStart(2,"0");
-const hoy = () => { const d=new Date(); return d.getFullYear()*10000 + (d.getMonth()+1)*100 + d.getDate(); };   // AAAAMMDD
-const ahora = () => { const d=new Date(); return d.getHours()*10000 + d.getMinutes()*100 + d.getSeconds(); };  // HHMMSS
-const verDia = n => dos(n%100) + "/" + dos(Math.floor(n/100)%100) + "/" + Math.floor(n/10000);
-const verHora = n => dos(Math.floor(n/10000)) + ":" + dos(Math.floor(n/100)%100);
+const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const esCliente = () => sesion && sesion.rol==="cliente";
 const esStaff = () => sesion && sesion.rol!=="cliente";
 const esAdmin = () => sesion && sesion.rol==="admin";
+const METODOS = ["Efectivo","Tarjeta","Yape","Tarjeta de credito"];
+const ESTADOS = {"PENDIENTE":"pendiente","COBRADO":"cobrado","ANULADO":"anulado"};
+const ESTADO_TXT = {"PENDIENTE":"⏳ Pendiente","COBRADO":"✅ Cobrado","ANULADO":"✖ Anulado"};
 
 function toast(msg){
   const t = $("toast"); t.textContent = msg; t.classList.add("show");
@@ -855,30 +811,30 @@ function deviceHint(){
 }
 window.addEventListener("resize", deviceHint);
 
-/* ---------- Copia de la base de datos de C en el navegador ----------
- * C guarda clientes, pedidos, ventas y stock en su memoria. Para no perderlos
- * al cerrar la página, se guarda una copia de esa memoria tal cual (sin leerla). */
-const CLAVE_BASE = "rl_base_c";
-let ultimaBase = null;
-function memoriaBase(){ return new Uint8Array(C.memory.buffer, C.base_datos(), C.base_tam()); }
-function guardarBase(){
-  const b = memoriaBase(); let s = "";
-  for(let i=0; i<b.length; i+=0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i+0x8000));
-  ultimaBase = btoa(s);
-  try{ localStorage.setItem(CLAVE_BASE, ultimaBase); }catch(e){ toast("No se pudo guardar en este navegador."); }
-}
-function cargarBase(){
-  const t = localStorage.getItem(CLAVE_BASE);
-  if(t){
-    const bin = atob(t);
-    if(bin.length===C.base_tam()){
-      const b = memoriaBase();
-      for(let i=0; i<bin.length; i++) b[i] = bin.charCodeAt(i);
-      if(C.base_valida()){ ultimaBase = t; if(C.asegurar_cliente_demo()) guardarBase(); return; }
-    }
+/* ---------- Conexión con el servidor (BACKEND-END) ---------- */
+async function api(path, opts={}){
+  const headers = Object.assign({"Content-Type":"application/json"}, opts.headers||{});
+  if(sesion && sesion.token) headers.Authorization = "Bearer " + sesion.token;
+  let r;
+  try{
+    r = await fetch(path, Object.assign({}, opts, {headers}));
+  }catch(e){
+    throw new Error("No se pudo conectar con el servidor. Revisa tu conexión.");
   }
-  C.base_iniciar(); C.asegurar_cliente_demo(); guardarBase();
+  let data = null;
+  try{ data = await r.json(); }catch(e){ /* respuesta sin cuerpo */ }
+  if(!r.ok) throw new Error((data && data.error) || "Error del servidor.");
+  return data;
 }
+const apiGet  = (path) => api(path);
+const apiPost = (path, body) => api(path, {method:"POST", body: JSON.stringify(body||{})});
+
+/* ---------- Catálogo (viene del servidor) ---------- */
+let catalogo = [];
+async function cargarCatalogo(){
+  catalogo = await apiGet("/api/productos");
+}
+const producto = id => catalogo.find(p=>p.id===id) || {id, nombre:"Producto", emoji:"❓", precio:0, stock:0};
 
 /* ---------- Pantallas de acceso ---------- */
 const FORMS = {inicio:"inicioAcceso", cliente:"clienteForm", registro:"registroForm", cajero:"loginForm"};
@@ -895,52 +851,61 @@ document.querySelectorAll(".ojo").forEach(b=>b.addEventListener("click",()=>{
 }));
 document.querySelectorAll("[data-tab-link]").forEach(a=>a.addEventListener("click", e=>{ e.preventDefault(); mostrarTab(a.dataset.tabLink); }));
 function error(id, msg){ $(id).textContent = msg; $(id).hidden = false; }
+
+let sesion = JSON.parse(sessionStorage.getItem("rl_sesion") || "null");
+let vistaActual = "menu";
+let carrito = [];     // {id, cantidad} — el pedido que el cliente está armando
+
 function iniciar(s, msg){
   sesion = s; sessionStorage.setItem("rl_sesion", JSON.stringify(s));
+  carrito = [];
   aplicarRol(); go(inicio()); toast(msg);
-}
-function entrarCliente(dni, msg){
-  C.escribir(0, dni);
-  const nombre = C.texto(C.cliente_nombre());
-  iniciar({user:dni, rol:"cliente", nombre, dni}, msg + nombre + "!");
+  cargarDatosIniciales();
 }
 
-// Registro: C valida y guarda al cliente
-$("registroForm").addEventListener("submit", e=>{
+// Registro: lo valida el servidor
+$("registroForm").addEventListener("submit", async e=>{
   e.preventDefault();
-  cargarBase();
   const dni = $("regDni").value.trim();
-  C.escribir(0, dni); C.escribir(1, $("regNombre").value.trim()); C.escribir(2, $("regCorreo").value.trim());
-  C.escribir(3, $("regPass").value); C.escribir(4, $("regPass2").value);
-  const r = C.cliente_registrar();
-  if(r) return error("regMsg", MSG_REGISTRO[r]);
-  guardarBase();
-  e.target.reset(); $("regMsg").hidden = true;
-  entrarCliente(dni, "Cuenta creada. ¡Bienvenido ");
+  const boton = e.target.querySelector("button[type=submit]");
+  boton.disabled = true;
+  try{
+    await apiPost("/api/clientes/registro", {
+      dni, nombre: $("regNombre").value.trim(), correo: $("regCorreo").value.trim(),
+      clave: $("regPass").value, clave2: $("regPass2").value
+    });
+    const r = await apiPost("/api/clientes/login", {dni, clave: $("regPass").value});
+    e.target.reset(); $("regMsg").hidden = true;
+    iniciar({rol:"cliente", dni: r.dni, nombre: r.nombre, token: r.token}, "Cuenta creada. ¡Bienvenido " + r.nombre + "!");
+  }catch(err){ error("regMsg", err.message); }
+  finally{ boton.disabled = false; }
 });
-// Ingreso de cliente: C busca el DNI y compara la contraseña
-$("clienteForm").addEventListener("submit", e=>{
+// Ingreso de cliente
+$("clienteForm").addEventListener("submit", async e=>{
   e.preventDefault();
-  cargarBase();
-  const dni = $("cliDni").value.trim();
-  C.escribir(0, dni); C.escribir(1, $("cliPass").value);
-  const r = C.cliente_login();
-  if(r) return error("cliMsg", MSG_LOGIN[r]);
-  $("cliMsg").hidden = true; e.target.reset();
-  entrarCliente(dni, "¡Bienvenido ");
+  const boton = e.target.querySelector("button[type=submit]");
+  boton.disabled = true;
+  try{
+    const r = await apiPost("/api/clientes/login", {dni: $("cliDni").value.trim(), clave: $("cliPass").value});
+    $("cliMsg").hidden = true; e.target.reset();
+    iniciar({rol:"cliente", dni: r.dni, nombre: r.nombre, token: r.token}, "¡Bienvenido " + r.nombre + "!");
+  }catch(err){ error("cliMsg", err.message); }
+  finally{ boton.disabled = false; }
 });
-// Ingreso de empleado: los empleados están en C
-$("loginForm").addEventListener("submit", e=>{
+// Ingreso de empleado
+$("loginForm").addEventListener("submit", async e=>{
   e.preventDefault();
-  C.escribir(0, $("loginUser").value.trim()); C.escribir(1, $("loginPass").value);
-  const rol = C.login_cajero();
-  if(!rol) return error("loginMsg", "Usuario o contraseña incorrectos.");
-  const nombre = C.texto(C.cajero_nombre()), user = C.texto(C.cajero_usuario());
-  $("loginMsg").hidden = true; e.target.reset();
-  iniciar({user, rol: rol===2 ? "admin" : "empleado", nombre}, "Caja abierta: " + nombre + ".");
+  const boton = e.target.querySelector("button[type=submit]");
+  boton.disabled = true;
+  try{
+    const r = await apiPost("/api/cajeros/login", {usuario: $("loginUser").value.trim(), clave: $("loginPass").value});
+    $("loginMsg").hidden = true; e.target.reset();
+    iniciar({rol: r.rol, user: r.usuario, nombre: r.nombre, token: r.token}, "Caja abierta: " + r.nombre + ".");
+  }catch(err){ error("loginMsg", err.message); }
+  finally{ boton.disabled = false; }
 });
 $("btnLogout").addEventListener("click", ()=>{
-  C.carrito_vaciar(); $("payBox").hidden = true; limpiarTarjeta();
+  carrito = []; $("payBox").hidden = true; limpiarTarjeta();
   sesion = null; sessionStorage.removeItem("rl_sesion");
   aplicarRol(); mostrarTab("inicio"); sync(); toast("Sesión cerrada.");
 });
@@ -970,6 +935,15 @@ function go(name){
   if(name==="mispedidos") renderMisPedidos();
   window.scrollTo({top:0, behavior:"smooth"});
 }
+const VISTAS = {
+  menu:       {titulo:"Menú",               sub:"Selecciona los productos y la cantidad"},
+  pedido:     {titulo:"Pedido y pago",      sub:"Revisa el pedido, el total y el método de pago"},
+  mispedidos: {titulo:"Mis pedidos",        sub:"Estado de los pedidos que enviaste a caja"},
+  pedidos:    {titulo:"Pedidos de clientes",sub:"Pedidos enviados por los clientes, listos para cobrar"},
+  boleta:     {titulo:"Boleta digital",     sub:"Comprobante de la venta"},
+  ventas:     {titulo:"Ventas y pagos",     sub:"Resumen de boletas emitidas"}
+};
+const PASOS = [["menu","Menú"],["pedido","Pedido"],["pago","Pago"],["mispedidos","Enviado a caja"]];
 function aplicarRol(){
   document.querySelectorAll("[data-show]").forEach(el=>{
     const r = el.dataset.show;
@@ -986,21 +960,48 @@ function aplicarRol(){
   document.querySelectorAll("#stepsBar li").forEach(li=>li.addEventListener("click", ()=>{
     if(li.dataset.step==="pago") $("btnFinalizar").click(); else go(li.dataset.step);
   }));
-  actualizarBadges();
 }
 document.querySelectorAll("[data-go]").forEach(a=>a.addEventListener("click", e=>{
   e.preventDefault(); go(a.dataset.go);
 }));
 
-/* ---------- Menú ---------- */
+/* ---------- Menú y carrito (el carrito vive solo en esta pestaña) ---------- */
+function cantEnCarrito(id){ const it = carrito.find(c=>c.id===id); return it ? it.cantidad : 0; }
+function disponible(id){ return producto(id).stock - cantEnCarrito(id); }
+function carritoAgregar(id, cantidad){
+  if(cantidad < 1) return "Cantidad inválida.";
+  if(!producto(id).id) return "Ese producto no existe.";
+  if(cantidad > disponible(id)) return "Stock insuficiente.";
+  const it = carrito.find(c=>c.id===id);
+  if(it){ it.cantidad += cantidad; return null; }
+  if(carrito.length >= 20) return "Tu pedido llegó al máximo de 20 productos distintos.";
+  carrito.push({id, cantidad});
+  return null;
+}
+function carritoCambiar(idx, cantidad){
+  if(idx < 0 || idx >= carrito.length) return null;
+  if(cantidad < 1) return "Cantidad inválida.";
+  if(cantidad > producto(carrito[idx].id).stock) return "Stock insuficiente.";
+  carrito[idx].cantidad = cantidad;
+  return null;
+}
+function carritoQuitar(idx){ if(idx >= 0 && idx < carrito.length) carrito.splice(idx,1); }
+function totalesCarrito(){
+  let cant = 0, sub = 0;
+  carrito.forEach(it=>{ cant += it.cantidad; sub += it.cantidad * producto(it.id).precio; });
+  const igv = Math.floor((sub*18 + 50) / 100);
+  return {cant, sub, igv, tot: sub+igv};
+}
+function itemsCarrito(){ return carrito.map(it=>({nombre:producto(it.id).nombre, precio:producto(it.id).precio, cantidad:it.cantidad})); }
+
 function renderMenu(){
   const g = $("menuGrid"), sel = $("selProd"), actual = sel.value;
   g.innerHTML = ""; sel.innerHTML = "";
   catalogo.forEach(p=>{
-    const disp = C.disponible(p.id);
+    const disp = disponible(p.id);
     const d = document.createElement("div");
     d.className = "prod" + (disp<=0 ? " out" : "") + (String(p.id)===actual ? " sel" : "");
-    d.innerHTML = `<div class="em">${p.emoji}</div><h4>${p.nombre}</h4><p class="price">${soles(p.precio)}</p>
+    d.innerHTML = `<div class="em">${p.emoji}</div><h4>${esc(p.nombre)}</h4><p class="price">${soles(p.precio)}</p>
       <small class="${disp<=5?"low":""}">${disp<=0 ? "Agotado" : "Stock: " + disp}</small>
       <button class="btn btn-red" data-id="${p.id}" type="button">Seleccionar</button>`;
     g.appendChild(d);
@@ -1020,41 +1021,28 @@ $("qtyPlus").addEventListener("click",()=>{ $("inpCant").value = (+$("inpCant").
 $("qtyMinus").addEventListener("click",()=>{ $("inpCant").value = Math.max(1, (+$("inpCant").value||1)-1); });
 $("btnAdd").addEventListener("click",()=>{
   const id = +$("selProd").value, cant = Math.floor(+$("inpCant").value) || 0;
-  const r = C.carrito_agregar(id, cant);
-  if(r) return toast(MSG_CARRITO[r]);
+  const err = carritoAgregar(id, cant);
+  if(err) return toast(err);
   $("inpCant").value = 1; sync();
   toast(`Agregado ${producto(id).nombre} x${cant}. ¿Otro? Sigue aquí o ve a Pedido.`);
 });
 
-/* ---------- Pedido (el carrito vive en C) ---------- */
-function itemsCarrito(){
-  const items = [];
-  for(let i=0; i<C.carrito_items(); i++){
-    const p = producto(C.carrito_id(i));
-    items.push({nombre:p.nombre, precio:p.precio, cantidad:C.carrito_cantidad(i)});
-  }
-  return items;
-}
-function totalesCarrito(){
-  C.calcular_carrito();
-  return {cant:C.total_cantidad(), sub:C.total_subtotal(), igv:C.total_igv(), tot:C.total_pagar()};
-}
 function renderCarrito(){
   const items = itemsCarrito();
-  $("cartBody").innerHTML = items.map((it,idx)=>`<tr><td>${it.nombre}</td>
+  $("cartBody").innerHTML = items.map((it,idx)=>`<tr><td>${esc(it.nombre)}</td>
     <td><input type="number" min="1" value="${it.cantidad}" data-idx="${idx}"/></td>
-    <td class="num">${soles(it.precio)}</td><td class="num"><b>${soles(C.importe(it.precio,it.cantidad))}</b></td>
+    <td class="num">${soles(it.precio)}</td><td class="num"><b>${soles(it.precio*it.cantidad)}</b></td>
     <td><button class="del" data-del="${idx}" aria-label="Quitar" type="button">❌</button></td></tr>`).join("");
   $("cartCards").innerHTML = items.map((it,idx)=>`<div class="cart-card">
-    <div><b>${it.nombre}</b><br><small>${soles(it.precio)} c/u = ${soles(C.importe(it.precio,it.cantidad))}</small></div>
+    <div><b>${esc(it.nombre)}</b><br><small>${soles(it.precio)} c/u = ${soles(it.precio*it.cantidad)}</small></div>
     <div><input type="number" min="1" value="${it.cantidad}" data-idx="${idx}"/> <button class="del" data-del="${idx}" type="button">❌</button></div></div>`).join("");
 
   document.querySelectorAll("[data-del]").forEach(b=>b.addEventListener("click",()=>{
-    C.carrito_quitar(+b.dataset.del); sync(); toast("Artículo eliminado.");
+    carritoQuitar(+b.dataset.del); sync(); toast("Artículo eliminado.");
   }));
   document.querySelectorAll("#cartBody input,#cartCards input").forEach(inp=>inp.addEventListener("change",()=>{
-    const r = C.carrito_cambiar(+inp.dataset.idx, Math.floor(+inp.value) || 0);
-    if(r) toast(MSG_CARRITO[r]);
+    const err = carritoCambiar(+inp.dataset.idx, Math.floor(+inp.value) || 0);
+    if(err) toast(err);
     sync();
   }));
 
@@ -1063,7 +1051,7 @@ function renderCarrito(){
   document.querySelector("#pedido .table-wrap").style.visibility = vacio ? "hidden" : "";
   if(vacio) $("payBox").hidden = true;
   $("miniCart").innerHTML = vacio ? `<li class="vacio">Aún no agregas productos</li>`
-    : items.map(i=>`<li><span>${i.cantidad} × ${i.nombre}</span><b>${soles(C.importe(i.precio,i.cantidad))}</b></li>`).join("");
+    : items.map(i=>`<li><span>${i.cantidad} × ${esc(i.nombre)}</span><b>${soles(i.precio*i.cantidad)}</b></li>`).join("");
 
   const t = totalesCarrito();
   $("miniCount").textContent = vacio ? "vacío" : t.cant + " und.";
@@ -1080,14 +1068,12 @@ function renderCarrito(){
 function sync(){ renderMenu(); renderCarrito(); actualizarPago(); }
 $("btnSeguir").addEventListener("click",()=>go("menu"));
 
-/* ---------- Pago (QR Yape solo al elegir Yape) ----------
- * Con servidor_yape.cs encendido, el QR abre yape.html en el celular.
- * Al pulsar "Pagar" ahí, esta página lo detecta, crea el pedido y C lo cobra con Yape. */
+/* ---------- Pago con Yape (QR real, vía /api/ip y /api/yape) ---------- */
 const YAPE_NUMERO = "999888777";
 const YAPE = METODOS.indexOf("Yape");
 const URL_QR = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=";
-let yape = null;            // {token, monto} del QR que se está mostrando
-let urlServidor = null;     // dirección del PC en la red wifi (la da el servidor)
+let yape = null;
+let urlServidor = null;
 fetch("/api/ip").then(r=>r.ok ? r.json() : null).then(d=>{ urlServidor = d && d.url; actualizarPago(); }).catch(()=>{});
 function metodoActual(){
   const r = document.querySelector('input[name="pay"]:checked');
@@ -1103,35 +1089,31 @@ function actualizarYapeQR(){
   const t = totalesCarrito();
   $("qrMonto").textContent = "Total a pagar: " + soles(t.tot);
   if(!conCelular){
-    $("yapeEstado").textContent = "Para pagar desde el celular abre la app con iniciar_servidor.bat.";
+    $("yapeEstado").textContent = "Para pagar desde el celular, el servidor debe estar accesible en la red.";
     const data = "YAPE|RestauranteLatina|" + YAPE_NUMERO + "|S/" + (t.tot/100).toFixed(2);
     $("qrImg").src = URL_QR + encodeURIComponent(data);
     return;
   }
-  if(yape && yape.monto===t.tot) return;                 // el QR sigue valiendo
+  if(yape && yape.monto===t.tot) return;
   const token = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   yape = {token, monto:t.tot};
   fetch("/api/yape/" + token + "?monto=" + t.tot, {method:"POST"}).catch(()=>{});
   $("qrImg").src = URL_QR + encodeURIComponent(urlServidor + "/yape.html?t=" + token);
   $("yapeEstado").textContent = "⏳ Esperando el pago desde el celular...";
 }
-// Revisa cada 1.5 s si el celular ya pulsó "Pagar"
 setInterval(()=>{
   const y = yape;
   if(!y || y.revisando) return;
   y.revisando = true;
   fetch("/api/yape/" + y.token).then(r=>r.json())
-    .then(d=>{ if(d.pagado && yape===y){ yape = null; pagoEnLinea(YAPE, "Yape", "con Yape"); } })
+    .then(d=>{ if(d.pagado && yape===y){ yape = null; enviarPedido(YAPE, "Pagaste con Yape. "); } })
     .catch(()=>{}).finally(()=>{ y.revisando = false; });
 }, 1500);
 
-/* ---------- Pago con tarjeta en línea (simulado) ----------
- * Igual que en una tienda online: número, titular, vencimiento y CVV, y luego el
- * banco pide un código por SMS (3-D Secure). Los datos de la tarjeta solo se revisan
- * aquí: no se guardan ni se envían a ningún lado. */
+/* ---------- Pago con tarjeta (simulado): solo valida el formato, nada se guarda ---------- */
 const TARJETA = METODOS.indexOf("Tarjeta"), CREDITO = METODOS.indexOf("Tarjeta de credito");
 const esTarjeta = m => m===TARJETA || m===CREDITO;
-const CODIGO_BANCO = "123456";                          // código SMS simulado
+const CODIGO_BANCO = "123456";
 const soloNumeros = s => s.replace(/\D/g, "");
 let tarjetaPagando = false;
 function marcaTarjeta(n){
@@ -1142,7 +1124,6 @@ function marcaTarjeta(n){
   return "";
 }
 const largoTarjeta = marca => marca==="AMEX" ? 15 : marca==="DINERS" ? 14 : 16;
-// Algoritmo de Luhn: el último dígito de toda tarjeta real comprueba a los demás
 function luhnValido(n){
   let s = 0;
   for(let i=0; i<n.length; i++){
@@ -1172,8 +1153,6 @@ $("cardVen").addEventListener("input", e=>{
 });
 $("cardCvv").addEventListener("input", e=>{ e.target.value = soloNumeros(e.target.value).slice(0, 4); });
 $("cardOtp").addEventListener("input", e=>{ e.target.value = soloNumeros(e.target.value).slice(0, 6); });
-
-// Devuelve el error a mostrar, o "" si la tarjeta está bien escrita
 function errorTarjeta(){
   const n = soloNumeros($("cardNum").value), marca = marcaTarjeta(n);
   if(!n) return "Escribe el número de tu tarjeta.";
@@ -1193,7 +1172,6 @@ function limpiarTarjeta(){
   $("cardBox").reset(); $("cardMsg").hidden = true; $("card3ds").hidden = true;
   tarjetaPagando = false; vistaTarjeta();
 }
-// Paso 1: revisar los datos y pedir el código del banco
 function pagarConTarjeta(){
   const err = errorTarjeta();
   $("cardMsg").textContent = err; $("cardMsg").hidden = !err;
@@ -1202,40 +1180,50 @@ function pagarConTarjeta(){
   $("otpMonto").textContent = soles(totalesCarrito().tot);
   $("card3ds").hidden = false; $("cardOtp").value = ""; $("cardOtp").focus();
 }
-// Paso 2: el banco confirma el código y se cobra
 $("btnOtp").addEventListener("click", ()=>{
   if($("cardOtp").value!==CODIGO_BANCO){
     $("cardMsg").textContent = "Código incorrecto. Revisa el SMS de tu banco."; $("cardMsg").hidden = false; return;
   }
   $("cardMsg").hidden = true;
   $("btnOtp").disabled = true; $("btnOtp").textContent = "Procesando pago...";
-  setTimeout(()=>{
+  setTimeout(async ()=>{
     const n = soloNumeros($("cardNum").value), m = metodoActual(), cuotas = +$("cardCuotas").value;
-    const detalle = "con " + marcaTarjeta(n) + " •••• " + n.slice(-4) + (m===CREDITO && cuotas>1 ? " en " + cuotas + " cuotas" : "");
+    const detalle = "Pagaste con " + marcaTarjeta(n) + " •••• " + n.slice(-4) + (m===CREDITO && cuotas>1 ? " en " + cuotas + " cuotas" : "") + ". ";
     $("btnOtp").disabled = false; $("btnOtp").textContent = "Confirmar pago";
-    if(pagoEnLinea(m, "Pago en línea", detalle)) limpiarTarjeta();
+    const ok = await enviarPedido(m, detalle);
+    if(ok) limpiarTarjeta();
   }, 1500);
 });
 
-/* ---------- Pago en línea confirmado: C crea el pedido y lo cobra ---------- */
-function pagoEnLinea(metodo, atendio, detalle){
-  cargarBase();
-  C.escribir(0, sesion.dni);
-  const id = C.pedido_crear(metodo, hoy(), ahora());
-  if(id < 0){ sync(); toast(MSG_PEDIDO[id] + " Acércate a caja."); return false; }
-  const monto = C.ped_tot(C.pedido_buscar(id));
-  C.escribir(0, atendio);
-  C.pedido_cobrar(id, metodo, 0, hoy(), ahora());        // C lo marca cobrado y crea la boleta
-  guardarBase();
-  $("payBox").hidden = true;
-  sync(); actualizarBadges(); go("mispedidos");
-  $("pagoOkTxt").textContent = numPedido(id) + " • " + soles(monto) + " pagado " + detalle + ". Tu pedido ya pasó al restaurante.";
-  $("pagoOk").hidden = false;
-  return true;
+/* ---------- Enviar el pedido al servidor (queda PENDIENTE hasta que caja lo cobre) ---------- */
+let enviandoPedido = false;
+async function enviarPedido(metodo, detalle){
+  if(!carrito.length){ toast("Pedido vacío."); return false; }
+  if(enviandoPedido) return false;
+  enviandoPedido = true;
+  $("btnPagar").disabled = true;
+  const items = carrito.map(it=>({id: it.id, cantidad: it.cantidad}));
+  try{
+    const r = await apiPost("/api/pedidos", {metodo, items});
+    carrito = [];
+    $("payBox").hidden = true;
+    await cargarCatalogo();
+    sync(); await refrescar(); go("mispedidos");
+    $("pagoOkTxt").textContent = (detalle||"") + r.codigo + " • " + soles(r.total) + " — tu pedido ya pasó al restaurante y caja lo confirmará.";
+    $("pagoOk").hidden = false;
+    toast("📤 Pedido " + r.codigo + " enviado a caja.");
+    return true;
+  }catch(err){
+    sync();
+    toast(err.message);
+    return false;
+  }finally{
+    enviandoPedido = false;
+    $("btnPagar").disabled = false;
+  }
 }
 $("pagoOkCerrar").addEventListener("click", ()=>{ $("pagoOk").hidden = true; });
 
-// Muestra el QR de Yape o el formulario de tarjeta según el método elegido
 function actualizarPago(){
   const m = metodoActual(), conTarjeta = esTarjeta(m) && !$("payBox").hidden;
   actualizarYapeQR();
@@ -1251,98 +1239,91 @@ document.querySelectorAll('input[name="pay"]').forEach(r=>r.addEventListener("ch
   actualizarPago();
 }));
 $("btnFinalizar").addEventListener("click",()=>{
-  if(!C.carrito_items()) return toast(MSG_CARRITO[5]);
+  if(!carrito.length) return toast("Pedido vacío.");
   $("payBox").hidden = false;
   go("pedido");
   actualizarPago();
   $("payBox").scrollIntoView({behavior:"smooth", block:"center"});
   toast("Total calculado. Elige método de pago.");
 });
-
-/* ---------- Cliente: enviar pedido a caja (C lo crea) ---------- */
 $("btnPagar").addEventListener("click", ()=>{
   if(esTarjeta(metodoActual())) return pagarConTarjeta();
-  cargarBase();
-  C.escribir(0, sesion.dni);
-  const id = C.pedido_crear(metodoActual(), hoy(), ahora());
-  if(id < 0){ sync(); return toast(MSG_PEDIDO[id]); }
-  guardarBase();
-  $("payBox").hidden = true;
-  sync(); actualizarBadges(); go("mispedidos");
-  toast("📤 Pedido " + numPedido(id) + " enviado a caja.");
+  if(metodoActual()===YAPE && urlServidor) return; // espera la confirmación del celular
+  enviarPedido(metodoActual());
 });
-function renderMisPedidos(){
-  if(!esCliente()) return;
-  C.escribir(0, sesion.dni); C.lista_cliente();
-  const html = [];
-  for(let k=0; k<C.lista_n(); k++) html.push(tarjetaPedido(C.lista_item(k), "cliente"));
-  $("misPedidos").innerHTML = html.length ? html.join("")
-    : `<div class="card empty muted">Aún no envías pedidos. Ve al <b>Menú</b> para empezar.</div>`;
-}
 
-/* ---------- Tarjeta de un pedido (datos leídos de C) ---------- */
-function tarjetaPedido(i, modo, nuevo){
-  const id = C.ped_id(i), estado = C.ped_estado(i), clase = ESTADOS[estado];
-  const metodo = METODOS[C.ped_metodo(i)], atendio = C.texto(C.ped_atendio(i));
-  const items = [];
-  for(let k=0; k<C.ped_items(i); k++){
-    const p = producto(C.ped_item_id(i,k)), cant = C.ped_item_cantidad(i,k);
-    items.push(`<li><span>${cant} × ${p.nombre}</span><span>${soles(C.importe(C.ped_item_precio(i,k), cant))}</span></li>`);
-  }
+/* ---------- Tarjeta de un pedido (datos del servidor) ---------- */
+function tarjetaPedido(p, modo, nuevo){
+  const clase = ESTADOS[p.estado] || "pendiente";
+  const metodo = METODOS[p.metodo] || "Efectivo";
+  const items = (p.items||[]).map(it=>
+    `<li><span>${it.cantidad} × ${esc(it.nombre)}</span><span>${soles(it.precio*it.cantidad)}</span></li>`);
   let acciones = "";
-  if(modo==="cajero" && C.puede_cobrar(estado)){
+  if(modo==="cajero" && p.estado==="PENDIENTE"){
     acciones = `<div class="order-actions">
-      <select data-met="${id}" aria-label="Método de pago">${METODOS.map((m,n)=>`<option value="${n}" ${m===metodo?"selected":""}>${m}</option>`).join("")}</select>
-      <input data-rec="${id}" type="number" min="0" step="0.10" placeholder="Efectivo recibido (S/)" aria-label="Efectivo recibido" />
-      <button class="btn btn-red" data-cobrar="${id}" type="button">Cobrar y generar boleta</button>
-      <button class="btn btn-ghost" data-anular="${id}" type="button">Anular</button></div>`;
-  } else if(modo==="cliente" && C.puede_anular(estado)){
+      <select data-met="${p.id}" aria-label="Método de pago">${METODOS.map((m,n)=>`<option value="${n}" ${n===p.metodo?"selected":""}>${m}</option>`).join("")}</select>
+      <input data-rec="${p.id}" type="number" min="0" step="0.10" placeholder="Efectivo recibido (S/)" aria-label="Efectivo recibido" />
+      <button class="btn btn-red" data-cobrar="${p.id}" type="button">Cobrar y generar boleta</button>
+      <button class="btn btn-ghost" data-anular="${p.id}" type="button">Anular</button></div>`;
+  } else if(modo==="cliente" && p.estado==="PENDIENTE"){
     acciones = `<p class="muted">Acércate a caja para pagar. Te avisaremos cuando se cobre.</p>
-      <div class="order-actions"><button class="btn btn-ghost" data-anular="${id}" type="button">Cancelar pedido</button></div>`;
-  } else if(C.ped_boleta(i)){
-    acciones = `<div class="order-actions"><button class="btn btn-dark" data-verbol="${C.ped_boleta(i)}" type="button">🎫 Ver boleta ${numBoleta(C.ped_boleta(i))}</button></div>`;
+      <div class="order-actions"><button class="btn btn-ghost" data-anular="${p.id}" type="button">Cancelar pedido</button></div>`;
+  } else if(p.boleta){
+    acciones = `<div class="order-actions"><button class="btn btn-dark" data-verbol="${p.boleta}" type="button">🎫 Ver boleta ${numBoleta(p.boleta)}</button></div>`;
   }
   return `<div class="order ${clase} ${nuevo?"nuevo":""}">
-    <div class="order-head"><b>${numPedido(id)}</b><span class="st ${clase}">${ESTADO_TXT[estado]}</span></div>
-    <div class="order-cli">👤 <b>${esc(C.texto(C.ped_cliente(i)))}</b> <small>• DNI ${esc(C.texto(C.ped_dni(i)))} • ${verHora(C.ped_hora(i))}</small><br>
-      <small>Pago elegido: ${metodo}${atendio ? " • Atendió: " + esc(atendio) : ""}</small></div>
+    <div class="order-head"><b>${p.codigo || numPedido(p.id)}</b><span class="st ${clase}">${ESTADO_TXT[p.estado]}</span></div>
+    <div class="order-cli">👤 <b>${esc(p.cliente)}</b> <small>• DNI ${esc((p.dni_cliente||"").trim())} • ${new Date(p.fecha).toLocaleTimeString("es-PE",{hour:"2-digit",minute:"2-digit"})}</small><br>
+      <small>Pago elegido: ${metodo}${p.atendio ? " • Atendió: " + esc(p.atendio) : ""}</small></div>
     <ul>${items.join("")}</ul>
-    <div class="order-tot"><span>Total (${C.ped_cant(i)} und.)</span><span>${soles(C.ped_tot(i))}</span></div>
+    <div class="order-tot"><span>Total (${p.cantidad} und.)</span><span>${soles(p.total)}</span></div>
     ${acciones}</div>`;
+}
+
+/* ---------- Cliente: mis pedidos ---------- */
+let misPedidosCache = [];
+async function renderMisPedidos(){
+  if(!esCliente()) return;
+  try{ misPedidosCache = await apiGet("/api/pedidos"); }catch(e){ return; }
+  $("misPedidos").innerHTML = misPedidosCache.length
+    ? misPedidosCache.map(p=>tarjetaPedido(p,"cliente")).join("")
+    : `<div class="card empty muted">Aún no envías pedidos. Ve al <b>Menú</b> para empezar.</div>`;
 }
 
 /* ---------- Cajero: pedidos por cobrar ---------- */
 let vistosCola = null;
-function renderCola(){
+let colaCache = [];
+async function renderCola(){
   if(!esStaff()) return [];
-  C.lista_pendientes();
-  const pend = [];
-  for(let k=0; k<C.lista_n(); k++) pend.push(C.lista_item(k));
-  const ids = pend.map(i=>C.ped_id(i));
-  const nuevos = vistosCola ? pend.filter((i,n)=>!vistosCola.has(ids[n])) : [];
+  let todos = [];
+  try{ todos = await apiGet("/api/pedidos"); }catch(e){ return []; }
+  colaCache = todos;
+  const pend = todos.filter(p=>p.estado==="PENDIENTE");
+  const ids = pend.map(p=>p.id);
+  const nuevos = vistosCola ? pend.filter(p=>!vistosCola.has(p.id)) : [];
   vistosCola = new Set(ids);
-  $("colaPedidos").innerHTML = pend.length ? pend.map(i=>tarjetaPedido(i,"cajero",nuevos.includes(i))).join("")
+  $("colaPedidos").innerHTML = pend.length ? pend.map(p=>tarjetaPedido(p,"cajero",nuevos.some(n=>n.id===p.id))).join("")
     : `<p class="empty muted">No hay pedidos pendientes. Cuando un cliente envíe uno aparecerá aquí.</p>`;
 
-  C.resumen_dia(hoy());
+  const hoyStr = new Date().toDateString();
+  const deHoy = todos.filter(p=>new Date(p.fecha).toDateString()===hoyStr);
+  const cobradosHoy = deHoy.filter(p=>p.estado==="COBRADO");
+  const anuladosHoy = deHoy.filter(p=>p.estado==="ANULADO");
   $("sPend").textContent = pend.length;
-  $("sCob").textContent = C.dia_cobrados();
-  $("sCobTot").textContent = soles(C.dia_total());
-  $("sAnul").textContent = C.dia_anulados();
-  const filas = [];
-  for(let k=0; k<C.lista_n(); k++){
-    const i = C.lista_item(k), est = C.ped_estado(i), bol = C.ped_boleta(i);
-    filas.push(`<tr><td><b>${numPedido(C.ped_id(i))}</b></td><td>${verHora(C.ped_hora(i))}</td>
-      <td>${esc(C.texto(C.ped_cliente(i)))}<br><small class="muted">${esc(C.texto(C.ped_dni(i)))}</small></td>
-      <td><span class="st ${ESTADOS[est]}">${ESTADO_TXT[est]}</span></td><td>${bol ? numBoleta(bol) : "—"}</td>
-      <td>${esc(C.texto(C.ped_atendio(i)) || "-")}</td><td class="num"><b>${soles(C.ped_tot(i))}</b></td></tr>`);
-  }
-  $("atendidos").innerHTML = filas.length ? filas.join("")
+  $("sCob").textContent = cobradosHoy.length;
+  $("sCobTot").textContent = soles(cobradosHoy.reduce((a,p)=>a+p.total,0));
+  $("sAnul").textContent = anuladosHoy.length;
+
+  $("atendidos").innerHTML = deHoy.length ? deHoy.map(p=>`<tr><td><b>${p.codigo||numPedido(p.id)}</b></td>
+      <td>${new Date(p.fecha).toLocaleTimeString("es-PE",{hour:"2-digit",minute:"2-digit"})}</td>
+      <td>${esc(p.cliente)}<br><small class="muted">${esc((p.dni_cliente||"").trim())}</small></td>
+      <td><span class="st ${ESTADOS[p.estado]}">${ESTADO_TXT[p.estado]}</span></td>
+      <td>${p.boleta ? numBoleta(p.boleta) : "—"}</td>
+      <td>${esc(p.atendio || "-")}</td><td class="num"><b>${soles(p.total)}</b></td></tr>`).join("")
     : `<tr><td colspan="7" class="empty muted">Todavía no se atienden pedidos hoy.</td></tr>`;
-  return nuevos.map(i=>({id:numPedido(C.ped_id(i)), cliente:C.texto(C.ped_cliente(i))}));
+  return nuevos;
 }
-function cobrarPedido(id){
-  cargarBase();
+async function cobrarPedido(id){
   const metodo = +document.querySelector(`[data-met="${id}"]`).value;
   let recibido = 0;
   if(METODOS[metodo]==="Efectivo"){
@@ -1350,87 +1331,101 @@ function cobrarPedido(id){
     if(txt==="") return toast("Ingresa el efectivo recibido del cliente.");
     recibido = aCentimos(txt);
   }
-  C.escribir(0, sesion.user);
-  const num = C.pedido_cobrar(id, metodo, recibido, hoy(), ahora());     // C valida, calcula vuelto y crea la boleta
-  if(num===-3){
-    const i = C.pedido_buscar(id);
-    return toast("Falta " + soles(C.ped_tot(i) - recibido) + " para completar el pago.");
-  }
-  if(num < 0){ toast(MSG_COBRO[num]); refrescar(); return; }
-  guardarBase();
-  mostrarBoleta(C.venta_buscar(num)); actualizarBadges(); go("boleta");
-  toast("✅ " + numPedido(id) + " cobrado — " + numBoleta(num));
+  try{
+    const r = await apiPost(`/api/pedidos/${id}/cobrar`, {metodo, recibido});
+    await Promise.all([cargarCatalogo(), refrescar()]);
+    await mostrarBoletaDesdeVenta(id, r); go("boleta");
+    toast("✅ " + (r.pedido||numPedido(id)) + " cobrado — " + r.boleta);
+  }catch(err){ toast(err.message); refrescar(); }
 }
-function anularPedido(id){
-  cargarBase();
-  C.escribir(0, esCliente() ? sesion.dni : sesion.user);
-  const r = C.pedido_anular(id, esCliente() ? 1 : 0);                 // C valida y devuelve el stock
-  if(r < 0){ refrescar(); return; }
-  guardarBase(); sync(); refrescar();
-  toast(numPedido(id) + (esCliente() ? " cancelado." : " anulado."));
+async function anularPedido(id){
+  try{
+    await apiPost(`/api/pedidos/${id}/anular`, {});
+    await cargarCatalogo();
+    sync(); await refrescar();
+    toast((esCliente()?"Pedido cancelado.":"Pedido anulado."));
+  }catch(err){ toast(err.message); refrescar(); }
 }
 document.addEventListener("click", e=>{
   const b = e.target.closest("[data-cobrar],[data-anular],[data-verbol]");
   if(!b) return;
   if(b.dataset.cobrar) cobrarPedido(+b.dataset.cobrar);
   else if(b.dataset.anular) anularPedido(+b.dataset.anular);
-  else { const v = C.venta_buscar(+b.dataset.verbol); if(v>=0){ mostrarBoleta(v); go("boleta"); } }
+  else verBoletaPorNumero(+b.dataset.verbol);
 });
 
-/* ---------- Boleta (datos leídos de C) ---------- */
-function mostrarBoleta(v){
-  const i = C.ven_pedido(v);
+/* ---------- Boleta ---------- */
+let ultimaBoleta = null;
+async function verBoletaPorNumero(num){
+  try{
+    const v = await apiGet(`/api/ventas/${num}`);
+    const p = await apiGet(`/api/pedidos/${v.pedido_id}`);
+    mostrarBoleta(v, p); go("boleta");
+  }catch(err){ toast(err.message); }
+}
+async function mostrarBoletaDesdeVenta(pedidoId, r){
+  try{
+    const p = await apiGet(`/api/pedidos/${pedidoId}`);
+    mostrarBoleta({num:r.num, fecha:new Date().toISOString(), metodo:p.metodo,
+      recibido:r.recibido, vuelto:r.vuelto, vendedor:(sesion.user||sesion.nombre)}, p);
+  }catch(e){}
+}
+function mostrarBoleta(v, p){
+  ultimaBoleta = {v, p};
   $("bEmpty").hidden = true; $("bContent").hidden = false;
-  $("bNum").textContent = numBoleta(C.ven_num(v));
-  $("bFecha").textContent = verDia(C.ven_dia(v)) + " " + verHora(C.ven_hora(v));
-  $("bPed").textContent = numPedido(C.ped_id(i));
-  $("bCli").textContent = C.texto(C.ped_cliente(i));
-  $("bDni").textContent = C.texto(C.ped_dni(i));
-  $("bVend").textContent = C.texto(C.ven_vendedor(v));
-  $("bPago").textContent = METODOS[C.ven_metodo(v)];
-  const filas = [];
-  for(let k=0; k<C.ped_items(i); k++){
-    const p = producto(C.ped_item_id(i,k)), cant = C.ped_item_cantidad(i,k), pu = C.ped_item_precio(i,k);
-    filas.push(`<tr><td>${cant}</td><td>${p.nombre}</td><td class="num">${(pu/100).toFixed(2)}</td>
-      <td class="num">${(C.importe(pu,cant)/100).toFixed(2)}</td></tr>`);
-  }
-  $("bItems").innerHTML = filas.join("");
-  $("bCant").textContent = C.ped_cant(i);
-  $("bSub").textContent = soles(C.ped_sub(i));
-  $("bIgv").textContent = soles(C.ped_igv(i));
-  $("bTot").textContent = soles(C.ped_tot(i));
-  const efectivo = C.ven_recibido(v) > 0;
+  $("bNum").textContent = numBoleta(v.num);
+  $("bFecha").textContent = new Date(v.fecha).toLocaleString("es-PE");
+  $("bPed").textContent = p.codigo || numPedido(p.id);
+  $("bCli").textContent = p.cliente;
+  $("bDni").textContent = (p.dni_cliente||"").trim();
+  $("bVend").textContent = v.vendedor || "";
+  $("bPago").textContent = METODOS[v.metodo];
+  $("bItems").innerHTML = (p.items||[]).map(it=>
+    `<tr><td>${it.cantidad}</td><td>${esc(it.nombre)}</td><td class="num">${(it.precio/100).toFixed(2)}</td>
+      <td class="num">${(it.precio*it.cantidad/100).toFixed(2)}</td></tr>`).join("");
+  $("bCant").textContent = p.cantidad;
+  $("bSub").textContent = soles(p.subtotal);
+  $("bIgv").textContent = soles(p.igv);
+  $("bTot").textContent = soles(p.total);
+  const efectivo = (v.recibido||0) > 0;
   $("bRecRow").hidden = $("bVueRow").hidden = !efectivo;
-  if(efectivo){ $("bRec").textContent = soles(C.ven_recibido(v)); $("bVue").textContent = soles(C.ven_vuelto(v)); }
+  if(efectivo){ $("bRec").textContent = soles(v.recibido); $("bVue").textContent = soles(v.vuelto); }
 }
 $("btnPrint").addEventListener("click", () => window.print());
 
-/* ---------- Ventas (solo admin): C arma el reporte ---------- */
-function renderVentas(){
+/* ---------- Ventas (solo admin) ---------- */
+let ventasCache = [];
+async function renderVentas(){
+  try{ ventasCache = await apiGet("/api/ventas"); }catch(e){ return; }
   const f = $("filtroPago").value, fecha = $("filtroFecha").value;
-  C.reporte_calcular(f==="todos" ? -1 : METODOS.indexOf(f), fecha ? +fecha.replaceAll("-","") : 0);
+  const filtradas = ventasCache.filter(v=>{
+    if(f!=="todos" && METODOS[v.metodo]!==f) return false;
+    if(fecha){
+      const d = new Date(v.fecha);
+      const ymd = d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+      if(ymd!==fecha) return false;
+    }
+    return true;
+  });
+  const total = filtradas.reduce((a,v)=>a+v.total,0);
+  const unidades = filtradas.reduce((a,v)=>a+(v.cantidad||0),0);
+  const igv = filtradas.reduce((a,v)=>a+(v.igv||0),0);
+  $("dayTotal").textContent = soles(total);
+  $("statCount").textContent = filtradas.length + " boletas";
+  $("statAvg").textContent = soles(filtradas.length ? Math.round(total/filtradas.length) : 0);
+  $("statItems").textContent = unidades;
+  $("statIgv").textContent = soles(igv);
 
-  $("dayTotal").textContent = soles(C.reporte_total());
-  $("statCount").textContent = C.reporte_boletas() + " boletas";
-  $("statAvg").textContent = soles(C.reporte_promedio());
-  $("statItems").textContent = C.reporte_unidades();
-  $("statIgv").textContent = soles(C.reporte_igv());
-
-  const por = METODOS.map((m,n)=>[m, C.reporte_metodo(n)]);
+  const por = METODOS.map((m,n)=>[m, filtradas.filter(v=>v.metodo===n).reduce((a,v)=>a+v.total,0)]);
   const max = Math.max(...por.map(x=>x[1]), 1);
   $("salesSummary").innerHTML = por.map(([k,v])=>`<div class="bar"><span class="lbl">${k}</span>
     <div class="track"><div class="fill" style="width:${v/max*100}%"></div></div><span class="val">${soles(v)}</span></div>`).join("");
 
-  const filas = [];
-  for(let k=0; k<C.lista_n(); k++){
-    const v = C.lista_item(k), i = C.ven_pedido(v);
-    filas.push(`<tr><td><b>${numBoleta(C.ven_num(v))}</b><br><small class="muted">${numPedido(C.ped_id(i))}</small></td>
-      <td>${verDia(C.ven_dia(v))} ${verHora(C.ven_hora(v))}</td>
-      <td>${esc(C.texto(C.ped_cliente(i)))}<br><small class="muted">${esc(C.texto(C.ped_dni(i)))}</small></td>
-      <td>${C.ped_cant(i)}</td><td><span class="tag">${METODOS[C.ven_metodo(v)]}</span></td>
-      <td>${esc(C.texto(C.ven_vendedor(v)))}</td><td class="num"><b>${soles(C.ped_tot(i))}</b></td></tr>`);
-  }
-  $("salesList").innerHTML = filas.length ? filas.join("")
+  $("salesList").innerHTML = filtradas.length ? filtradas.map(v=>`<tr><td><b>${numBoleta(v.num)}</b><br><small class="muted">${numPedido(v.pedido_id)}</small></td>
+      <td>${new Date(v.fecha).toLocaleString("es-PE")}</td>
+      <td>${esc(v.cliente)}<br><small class="muted">${esc((v.dni_cliente||"").trim())}</small></td>
+      <td>${v.cantidad}</td><td><span class="tag">${METODOS[v.metodo]}</span></td>
+      <td>${esc(v.vendedor)}</td><td class="num"><b>${soles(v.total)}</b></td></tr>`).join("")
     : `<tr><td colspan="7" class="empty muted">No hay ventas con estos filtros.</td></tr>`;
 }
 $("btnReporte").addEventListener("click",()=>{renderVentas(); toast("Reporte actualizado.");});
@@ -1438,74 +1433,50 @@ $("filtroPago").addEventListener("change",renderVentas);
 $("filtroFecha").addEventListener("change",renderVentas);
 $("btnLimpiar").addEventListener("click",()=>{ $("filtroPago").value="todos"; $("filtroFecha").value=""; renderVentas(); });
 
-/* ---------- Avisos entre pestañas (cliente ↔ cajero) ---------- */
+/* ---------- Avisos y actualización periódica (cliente ↔ cajero) ---------- */
 function actualizarBadges(){
-  const pend = C.pendientes(0);
-  $("navPend").textContent = pend;
-  $("navPend").classList.toggle("zero", pend===0);
-  if(esCliente()){ C.escribir(0, sesion.dni); $("navMis").textContent = C.pendientes(1); }
+  if(esStaff()){
+    const pend = colaCache.filter(p=>p.estado==="PENDIENTE").length;
+    $("navPend").textContent = pend;
+    $("navPend").classList.toggle("zero", pend===0);
+  }
+  if(esCliente()){
+    const pend = misPedidosCache.filter(p=>p.estado==="PENDIENTE").length;
+    $("navMis").textContent = pend;
+  }
 }
-function refrescar(){
+let estadosAntes = {};
+async function refrescar(){
   if(!sesion) return [];
-  const nuevos = renderCola();
-  renderMisPedidos(); actualizarBadges();
+  let nuevos = [];
+  if(esStaff()) nuevos = await renderCola();
+  if(esCliente()){
+    const antes = estadosAntes;
+    await renderMisPedidos();
+    const despues = {};
+    misPedidosCache.forEach(p=>{ despues[p.id] = p.estado; });
+    Object.entries(despues).forEach(([id,estado])=>{
+      const a = antes[id];
+      if(a==="PENDIENTE" && estado==="COBRADO") toast("✅ Tu pedido " + numPedido(+id) + " fue cobrado. Ya puedes ver tu boleta.");
+      if(a==="PENDIENTE" && estado==="ANULADO") toast("Tu pedido " + numPedido(+id) + " fue anulado por caja.");
+    });
+    estadosAntes = despues;
+  }
+  actualizarBadges();
   if(vistaActual==="ventas") renderVentas();
+  if(esStaff() && nuevos.length) toast("🔔 Nuevo pedido " + (nuevos[0].codigo||numPedido(nuevos[0].id)) + " de " + nuevos[0].cliente);
   return nuevos;
 }
-function estadosCliente(){
-  const m = {};
-  if(!esCliente()) return m;
-  C.escribir(0, sesion.dni); C.lista_cliente();
-  for(let k=0; k<C.lista_n(); k++){ const i = C.lista_item(k); m[C.ped_id(i)] = {estado:C.ped_estado(i), atendio:C.texto(C.ped_atendio(i))}; }
-  return m;
-}
-function revisarCambios(){
-  const t = localStorage.getItem(CLAVE_BASE);
-  if(!t || t===ultimaBase) return;
-  const antes = estadosCliente();
-  cargarBase(); renderMenu();
-  const nuevos = refrescar();
-  if(esStaff() && nuevos.length) toast("🔔 Nuevo pedido " + nuevos[0].id + " de " + nuevos[0].cliente);
-  const despues = estadosCliente();
-  Object.entries(despues).forEach(([id,p])=>{
-    const a = antes[id]; if(!a || a.estado!==0) return;
-    if(p.estado===1) toast("✅ Tu pedido " + numPedido(+id) + " fue cobrado. Ya puedes ver tu boleta.");
-    if(p.estado===2 && p.atendio!=="cliente") toast("Tu pedido " + numPedido(+id) + " fue anulado por caja.");
-  });
-}
-window.addEventListener("storage", revisarCambios);
-setInterval(revisarCambios, 2000);
+setInterval(refrescar, 4000);
 
 /* ---------- Inicio ---------- */
-$("todayLabel").textContent = "📅 " + new Date().toLocaleDateString("es-PE",{weekday:"long",day:"numeric",month:"long"});
-cargarBase(); deviceHint(); sync(); aplicarRol();
-if(sesion){ renderCola(); go(inicio()); }
+async function cargarDatosIniciales(){
+  try{ await cargarCatalogo(); }catch(e){ toast("No se pudo conectar con el servidor."); }
+  sync();
+  if(sesion) await refrescar();
 }
-
-/* ================================================================
- * PARTE 4. CONEXIÓN CON LA LÓGICA EN C
- * El navegador no puede leer un archivo .c directamente, así que
- * logica.c se compila a WebAssembly y se guarda aquí abajo (en base64).
- * Si se modifica logica.c, hay que volver a compilarlo y reemplazar
- * el texto de LOGICA_C_COMPILADA.
- * ================================================================ */
-function cargarLogicaC(){
-  const LOGICA_C_COMPILADA =
-    "AGFzbQEAAAABMglgAAF/YAAAYAF/AX9gAn9/AX9gAX8AYAN/f38Bf2AFf39/f38Bf2ACf38AYAN/f38AA11cAAAAAQIBAwAAAAADAgMDBAEAAgICAAICAgICAgICBQYDAgICAgICAgICAgICAgIDAwMCAgICAgICAgIAAgEBAgQAAAAHAgAAAAAAAAAAAgAAAAACAgMIAwIHAgAFAwEABAYIAX8BQYCABAsHvAlUBm1lbW9yeQIAD19fc3RhY2tfcG9pbnRlcgMACmJhc2VfZGF0b3MAAAhiYXNlX3RhbQABC2Jhc2VfdmFsaWRhAAIMYmFzZV9pbmljaWFyAAMIc3RvY2tfZGUABBBjYWxjdWxhcl9jYXJyaXRvAAUHaW1wb3J0ZQAGDnRvdGFsX2NhbnRpZGFkAAcOdG90YWxfc3VidG90YWwACAl0b3RhbF9pZ3YACQt0b3RhbF9wYWdhcgAKD2NhbGN1bGFyX3Z1ZWx0bwALCmRpc3BvbmlibGUADA9jYXJyaXRvX2FncmVnYXIADQtwcm9kX3ByZWNpbwAZD2NhcnJpdG9fY2FtYmlhcgAODmNhcnJpdG9fcXVpdGFyAA8OY2Fycml0b192YWNpYXIAEA1jYXJyaXRvX2l0ZW1zABEKY2Fycml0b19pZAASEGNhcnJpdG9fY2FudGlkYWQAEwpwcm9kX3RvdGFsABUHcHJvZF9pZAAWC3Byb2Rfbm9tYnJlABcKcHJvZF9lbW9qaQAYDXBlZGlkb19idXNjYXIAGwxwdWVkZV9jb2JyYXIAHAxwdWVkZV9hbnVsYXIAHQxwZWRpZG9fY3JlYXIAHg1wZWRpZG9fY29icmFyAB8NcGVkaWRvX2FudWxhcgAgBnBlZF9pZAAhB3BlZF9kbmkAIgtwZWRfY2xpZW50ZQAjB3BlZF9kaWEAJAhwZWRfaG9yYQAlCnBlZF9tZXRvZG8AJgpwZWRfZXN0YWRvACcKcGVkX2JvbGV0YQAoC3BlZF9hdGVuZGlvACkIcGVkX2NhbnQAKgdwZWRfc3ViACsHcGVkX2lndgAsB3BlZF90b3QALQlwZWRfaXRlbXMALgtwZWRfaXRlbV9pZAAvEXBlZF9pdGVtX2NhbnRpZGFkADAPcGVkX2l0ZW1fcHJlY2lvADEMdmVudGFfYnVzY2FyADIHdmVuX251bQAzCnZlbl9wZWRpZG8ANAd2ZW5fZGlhADUIdmVuX2hvcmEANgp2ZW5fbWV0b2RvADcMdmVuX3JlY2liaWRvADgKdmVuX3Z1ZWx0bwA5DHZlbl92ZW5kZWRvcgA6B2xpc3RhX24AOwpsaXN0YV9pdGVtADwQbGlzdGFfcGVuZGllbnRlcwA9DWxpc3RhX2NsaWVudGUAPgpwZW5kaWVudGVzAD8LcmVzdW1lbl9kaWEAQAxkaWFfY29icmFkb3MAQQlkaWFfdG90YWwAQgxkaWFfYW51bGFkb3MAQxByZXBvcnRlX2NhbGN1bGFyAEQOcmVwb3J0ZV9tZXRvZG8ARQ1yZXBvcnRlX3RvdGFsAEYLcmVwb3J0ZV9pZ3YARw9yZXBvcnRlX2JvbGV0YXMASBByZXBvcnRlX3VuaWRhZGVzAEkQcmVwb3J0ZV9wcm9tZWRpbwBKDGxvZ2luX2NhamVybwBLDWNhamVyb19ub21icmUATA5jYWplcm9fdXN1YXJpbwBNEWNsaWVudGVfcmVnaXN0cmFyAE8NY2xpZW50ZV9sb2dpbgBQFWFzZWd1cmFyX2NsaWVudGVfZGVtbwBRDmNsaWVudGVfbm9tYnJlAFIHY2FzaWxsYQBaC2Nhc2lsbGFfdGFtAFsKqThcCABBgISEgAALBgBBqJQJCw4AQQAoAoCEhIAAQQFGC2wBAn9BgISEgABBqJQJENmAgIAAQQBBATYCgISEgABBsIKEgABBEGohAEEEIQEDQAJAIAFBJEcNAEEAQoGAgIAQNwKwhISAAA8LIAFBgISEgABqIAAoAgA2AgAgAUEEaiEBIABBFGohAAwACwsqAQF/QQAhAQJAIAAQlICAgAAiAEEASA0AIABBAnQoAoSEhIAAIQELIAELsAEBBX9BAEEANgKsmI2AAEEAQQA2AqiYjYAAQQAoAriYjYAAIgBBACAAQQBKGyEBQcCYjYAAQQhqIQBBACECQQAhAwNAAkAgAQ0AQQAgAkESbEEyakHkAG0iADYCsJiNgABBACAAIAJqNgK0mI2AAA8LQQAgAyAAQXxqKAIAIgRqIgM2AqiYjYAAQQAgAiAEIAAoAgBsaiICNgKsmI2AACABQX9qIQEgAEEMaiEADAALCwcAIAEgAGwLCwBBACgCqJiNgAALCwBBACgCrJiNgAALCwBBACgCsJiNgAALCwBBACgCtJiNgAALDwBBfyABIABrIAEgAEgbC2gBBn9BACEBIAAQhICAgAAhAkEAKAK4mI2AACIDQQAgA0EAShtBAWohBEG4mI2AACEDAkADQCAEQX9qIgRFDQEgA0EIaiEFIANBDGoiBiEDIAUoAgAgAEcNAAsgBigCACEBCyACIAFrC/gBAQV/QQEhAgJAIAFBAUgNAAJAIAAQlICAgABBAE4NAEECDwsCQCABIAAQjICAgABMDQBBAw8LQQAoAriYjYAAIgNBACADQQBKG0EBaiEEQbiYjYAAIQICQANAIARBf2oiBEUNASACQQhqIQUgAkEMaiIGIQIgBSgCACAARw0ACyAGIAYoAgAgAWo2AgBBAA8LAkAgA0ETTA0AQQQPCyADQQxsIgJBxJiNgABqIAE2AgAgAkHAmI2AAGogADYCAEEAIQIgABCZgICAACEEQQBBACgCuJiNgAAiBUEBajYCuJiNgAAgBUEMbEHImI2AAGogBDYCAAsgAgtcAQF/QQIhAgJAIABBAEgNACAAQQAoAriYjYAATg0AQQEhAiABQQFIDQBBAyECIAEgAEEMbCIAKALAmI2AABCEgICAAEoNACAAQcCYjYAAaiABNgIEQQAhAgsgAguAAQEDfwJAIABBAEgNACAAQQAoAriYjYAAIgFODQAgACABQX9qIgIgACACShsgAGshASAAQQxsQcCYjYAAaiEAA0ACQCABDQBBACACNgK4mI2AAAwCCyAAIABBFGooAgA2AgggACAAQQxqIgMpAgA3AgAgAUF/aiEBIAMhAAwACwsLDQBBAEEANgK4mI2AAAsLAEEAKAK4mI2AAAswAQF/QQAhAQJAIABBAEgNACAAQQAoAriYjYAATg0AIABBDGwoAsCYjYAAIQELIAELMAEBf0EAIQECQCAAQQBIDQAgAEEAKAK4mI2AAE4NACAAQQxsKALEmI2AACEBCyABC0IBAn9BACEBQbCChIAAIQICQANAAkAgAUEIRw0AQX8hAQwCCyACKAIAIABGDQEgAkEUaiECIAFBAWohAQwACwsgAQsEAEEICyIBAX9BACEBAkAgAEEHSw0AIABBFGwoArCChIAAIQELIAELJwACQCAAEJSAgIAAIgBBAE4NAEGtgoSAAA8LIABBFGwoArSChIAACycAAkAgABCUgICAACIAQQBODQBBrYKEgAAPCyAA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mo2AACAAQSgoAoCEhIAASBtBsJqNgAAgAEF/ShsoAiALNgBBgISEgAAgAEHAAmxqQbisAmpBsJqNgAAgAEEoKAKAhISAAEgbQbCajYAAIABBf0obQSRqCzcAQYCEhIAAIABBwAJsakG4rAJqQbCajYAAIABBKCgCgISEgABIG0Gwmo2AACAAQX9KGygCsAILNwBBgISEgAAgAEHAAmxqQbisAmpBsJqNgAAgAEEoKAKAhISAAEgbQbCajYAAIABBf0obKAK0Ags3AEGAhISAACAAQcACbGpBuKwCakGwmo2AACAAQSgoAoCEhIAASBtBsJqNgAAgAEF/ShsoArgCCzcAQYCEhIAAIABBwAJsakG4rAJqQbCajYAAIABBKCgCgISEgABIG0Gwmo2AACAAQX9KGygCvAILNgBBgISEgAAgAEHAAmxqQbisAmpBsJqNgAAgAEEoKAKAhISAAEgbQbCajYAAIABBf0obKAI8C1wBAX9BACECAkAgAUEASA0AIAFBgISEgAAgAEHAAmxqQbisAmpBsJqNgAAgAEEoKAKAhISAAEgbQbCajYAAIABBf0obIgAoAjxODQAgACABQQxsaigCQCECCyACC1wBAX9BACECAkAgAUEASA0AIAFBgISEgAAgAEHAAmxqQbisAmpBsJqNgAAgAEEoKAKAhISAAEgbQbCajYAAIABBf0obIgAoAjxODQAgACABQQxsaigCRCECCyACC1wBAX9BACECAkAgAUEASA0AIAFBgISEgAAgAEHAAmxqQbisAmpBsJqNgAAgAEEoKAKAhISAAEgbQbCajYAAIABBf0obIgAoAjxODQAgACABQQxsaigCSCECCyACC1wBA39BACEBQSwoAoCEhIAAIgJBACACQQBKGyEDQYCEhIAAQbiaCGohAgJAA0ACQCADIAFHDQBBfyEBDAILIAIoAgAgAEYNASACQTRqIQIgAUEBaiEBDAALCyABCzUAQYCEhIAAIABBNGxqQbiaCGpB8JyNgAAgAEEsKAKAhISAAEgbQfCcjYAAIABBf0obKAIACzUAQYCEhIAAIABBNGxqQbiaCGpB8JyNgAAgAEEsKAKAhISAAEgbQfCcjYAAIABBf0obKAIECzUAQYCEhIAAIABBNGxqQbiaCGpB8JyNgAAgAEEsKAKAhISAAEgbQfCcjYAAIABBf0obKAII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AAUAAQDeAwAALQAAAAYAAAClAAEADwABAMIBAABkAAAABwAAACIBAQAeAAEApgQAACMAAAAIAAAA1AABAAoAAQCKAgAAHgAAAIQAAQAZAQEACQEBAEoAAQACAAAAewABABABAQD2AAEAZwABAAEAAAAAQfiDBAsE/////wDzCQRuYW1lAAwLbG9naWNhLndhc20BtglcAApiYXNlX2RhdG9zAQhiYXNlX3RhbQILYmFzZV92YWxpZGEDDGJhc2VfaW5pY2lhcgQIc3RvY2tfZGUFEGNhbGN1bGFyX2NhcnJpdG8GB2ltcG9ydGUHDnRvdGFsX2NhbnRpZGFkCA50b3RhbF9zdWJ0b3RhbAkJdG90YWxfaWd2Cgt0b3RhbF9wYWdhcgsPY2FsY3VsYXJfdnVlbHRvDApkaXNwb25pYmxlDQ9jYXJyaXRvX2FncmVnYXIOD2NhcnJpdG9fY2FtYmlhcg8OY2Fycml0b19xdWl0YXIQDmNhcnJpdG9fdmFjaWFyEQ1jYXJyaXRvX2l0ZW1zEgpjYXJyaXRvX2lkExBjYXJyaXRvX2NhbnRpZGFkFAZpbmRpY2UVCnByb2RfdG90YWwWB3Byb2RfaWQXC3Byb2Rfbm9tYnJlGApwcm9kX2Vtb2ppGQtwcm9kX3ByZWNpbxoGcGVkaWRvGw1wZWRpZG9fYnVzY2FyHAxwdWVkZV9jb2JyYXIdDHB1ZWRlX2FudWxhch4McGVkaWRvX2NyZWFyHw1wZWRpZG9fY29icmFyIA1wZWRpZG9fYW51bGFyIQZwZWRfaWQiB3BlZF9kbmkjC3BlZF9jbGllbnRlJAdwZWRfZGlhJQhwZWRfaG9yYSYKcGVkX21ldG9kbycKcGVkX2VzdGFkbygKcGVkX2JvbGV0YSkLcGVkX2F0ZW5kaW8qCHBlZF9jYW50KwdwZWRfc3ViLAdwZWRfaWd2LQdwZWRfdG90LglwZWRfaXRlbXMvC3BlZF9pdGVtX2lkMBFwZWRfaXRlbV9jYW50aWRhZDEPcGVkX2l0ZW1fcHJlY2lvMgx2ZW50YV9idXNjYXIzB3Zlbl9udW00CnZlbl9wZWRpZG81B3Zlbl9kaWE2CHZlbl9ob3JhNwp2ZW5fbWV0b2RvOAx2ZW5fcmVjaWJpZG85CnZlbl92dWVsdG86DHZlbl92ZW5kZWRvcjsHbGlzdGFfbjwKbGlzdGFfaXRlbT0QbGlzdGFfcGVuZGllbnRlcz4NbGlzdGFfY2xpZW50ZT8KcGVuZGllbnRlc0ALcmVzdW1lbl9kaWFBDGRpYV9jb2JyYWRvc0IJZGlhX3RvdGFsQwxkaWFfYW51bGFkb3NEEHJlcG9ydGVfY2FsY3VsYXJFDnJlcG9ydGVfbWV0b2RvRg1yZXBvcnRlX3RvdGFsRwtyZXBvcnRlX2lndkgPcmVwb3J0ZV9ib2xldGFzSRByZXBvcnRlX3VuaWRhZGVzShByZXBvcnRlX3Byb21lZGlvSwxsb2dpbl9jYWplcm9MDWNhamVyb19ub21icmVNDmNhamVyb191c3VhcmlvTg1idXNjYXJDbGllbnRlTxFjbGllbnRlX3JlZ2lzdHJhclANY2xpZW50ZV9sb2dpblEVYXNlZ3VyYXJfY2xpZW50ZV9kZW1vUg5jbGllbnRlX25vbWJyZVMGc3RybGVuVAVsYXJnb1UHaWd1YWxlc1YGY29waWFyVwtzb2xvRGlnaXRvc1gQbGFyZ29TaW5Fc3BhY2lvc1kHbGltcGlhcloHY2FzaWxsYVsLY2FzaWxsYV90YW0HEgEAD19fc3RhY2tfcG9pbnRlcgkRAgAHLnJvZGF0YQEFLmRhdGEAJglwcm9kdWNlcnMBDHByb2Nlc3NlZC1ieQEFY2xhbmcGMjMuMS40AJQBD3RhcmdldF9mZWF0dXJlcwgrC2J1bGstbWVtb3J5Kw9idWxrLW1lbW9yeS1vcHQrFmNhbGwtaW5kaXJlY3Qtb3ZlcmxvbmcrCm11bHRpdmFsdWUrD211dGFibGUtZ2xvYmFscysTbm9udHJhcHBpbmctZnB0b2ludCsPcmVmZXJlbmNlLXR5cGVzKwhzaWduLWV4dA==";
-  const bytes = Uint8Array.from(atob(LOGICA_C_COMPILADA), ch => ch.charCodeAt(0));
-  return WebAssembly.instantiate(bytes, {}).then(({ instance }) => {
-    const e = instance.exports;
-    const enc = new TextEncoder(), dec = new TextDecoder();
-    return {
-      ...e,
-      // Lee un texto (char*) devuelto por C
-      texto(ptr){ const m = new Uint8Array(e.memory.buffer); let f = ptr; while (m[f]) f++; return dec.decode(m.subarray(ptr, f)); },
-      // Escribe un texto en la casilla n de C (para validar registro / login)
-      escribir(n, s){
-        const ptr = e.casilla(n), m = new Uint8Array(e.memory.buffer);
-        const b = enc.encode(String(s ?? "")).slice(0, e.casilla_tam() - 1);
-        m.set(b, ptr); m[ptr + b.length] = 0;
-      }
-    };
-  });
+$("todayLabel").textContent = "📅 " + new Date().toLocaleDateString("es-PE",{weekday:"long",day:"numeric",month:"long"});
+deviceHint(); aplicarRol();
+await cargarDatosIniciales();
+if(sesion) go(inicio());
 }
