@@ -823,6 +823,11 @@ async function api(path, opts={}){
   }
   let data = null;
   try{ data = await r.json(); }catch(e){ /* respuesta sin cuerpo */ }
+  if(r.status===401 && sesion){
+    // La sesión ya no es válida (por ejemplo, el servidor se reinició): volver al inicio de sesión
+    sesion = null; sessionStorage.removeItem("rl_sesion"); location.reload();
+    throw new Error("Tu sesión venció. Ingresa de nuevo.");
+  }
   if(!r.ok) throw new Error((data && data.error) || "Error del servidor.");
   return data;
 }
